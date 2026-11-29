@@ -1,0 +1,28 @@
+name: Official LineageOS release watch
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
+permissions:
+  contents: write
+concurrency:
+  group: plato-release-watch
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check official API
+        run: python3 scripts/check_official.py
+      - name: Save new release metadata
+        run: |
+          if [ -z "$(git status --porcelain -- state/official-builds.json)" ]; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/official-builds.json
+          git commit -m "Record official plato release metadata"
+          git push origin HEAD:main
