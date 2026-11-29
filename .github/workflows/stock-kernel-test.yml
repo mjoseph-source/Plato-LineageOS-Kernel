@@ -1,0 +1,59 @@
+name: Plato stock kernel compile test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: plato-stock-compile
+  cancel-in-progress: false
+jobs:
+  compile:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex build-essential libssl-dev libelf-dev libncurses-dev libtinfo5 device-tree-compiler cpio rsync kmod lz4 gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi python3
+      - name: Fetch upstream kernel and pinned Google Clang
+        run: |
+          git clone --depth 1 --single-branch --branch lineage-24.0 https://github.com/LineageOS/android_kernel_xiaomi_mt6895.git kernel
+          git init clang
+          git -C clang remote add origin https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86
+          git -C clang config core.sparseCheckout true
+          printf 'clang-r416183b/\n' > clang/.git/info/sparse-checkout
+          git -C clang fetch --depth 1 --filter=blob:none origin 3f17560d9bd078537f29294c2bcf80b591821a09
+          git -C clang checkout --detach FETCH_HEAD
+          test -x clang/clang-r416183b/bin/clang
+      - name: Configure and compile unmodified source
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$GITHUB_WORKSPACE/clang/clang-r416183b/bin:$PATH"
+          clang --version
+          cd kernel
+          mkdir -p out
+          export ARCH=arm64 LLVM=1 LLVM_IAS=1
+          export CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-
+          export KCFLAGS=-D__ANDROID_COMMON_KERNEL__
+          scripts/kconfig/merge_config.sh -m -r -O out arch/arm64/configs/gki_defconfig arch/arm64/configs/vendor/xiaomi_mt6895.config arch/arm64/configs/vendor/plato.config
+          make O=out olddefconfig
+          make O=out -j"$(nproc)" Image.gz modules vendor/mediatek/mt6895.dtb vendor/mediatek/plato.dtbo
+          test -s out/arch/arm64/boot/Image.gz
+          mkdir -p "$GITHUB_WORKSPACE/reports"
+          git rev-parse HEAD > "$GITHUB_WORKSPACE/reports/kernel-commit.txt"
+          clang --version > "$GITHUB_WORKSPACE/reports/clang-version.txt"
+          make -s O=out kernelrelease > "$GITHUB_WORKSPACE/reports/kernel-release.txt"
+          cp out/.config "$GITHUB_WORKSPACE/reports/kernel.config"
+          cp out/Module.symvers "$GITHUB_WORKSPACE/reports/Module.symvers"
+          sha256sum out/arch/arm64/boot/Image.gz > "$GITHUB_WORKSPACE/reports/kernel-image.sha256"
+      - name: Upload diagnostic reports only
+        uses: actions/upload-artifact@v4
+        with:
+          name: plato-stock-compile-reports
+          path: reports/
+          if-no-files-found: error
+          retention-days: 14
