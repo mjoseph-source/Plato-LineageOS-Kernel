@@ -9,7 +9,7 @@ concurrency:
 jobs:
   compile:
     runs-on: ubuntu-22.04
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,6 +28,21 @@ jobs:
           git -C clang fetch --depth 1 --filter=blob:none origin 3f17560d9bd078537f29294c2bcf80b591821a09
           git -C clang checkout --detach FETCH_HEAD
           test -x clang/clang-r416183b/bin/clang
+      - name: Prepare resource diagnostics and optional swap
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          { nproc; free -h; swapon --show; df -h; } | tee reports/runner-resources.txt
+          available_kb=$(df -Pk "$RUNNER_TEMP" | awk 'END {print $4}')
+          if [ "$available_kb" -ge 23068672 ]; then
+            sudo fallocate -l 6G "$RUNNER_TEMP/plato.swap" &&
+              sudo chmod 600 "$RUNNER_TEMP/plato.swap" &&
+              sudo mkswap "$RUNNER_TEMP/plato.swap" &&
+              sudo swapon "$RUNNER_TEMP/plato.swap" ||
+              echo "::warning::Optional swap setup failed; continuing with existing memory"
+          fi
+          { free -h; swapon --show; df -h; } | tee -a reports/runner-resources.txt
       - name: Configure and compile unmodified source
         shell: bash
         run: |
@@ -41,7 +56,35 @@ jobs:
           export KCFLAGS=-D__ANDROID_COMMON_KERNEL__
           scripts/kconfig/merge_config.sh -m -r -O out arch/arm64/configs/gki_defconfig arch/arm64/configs/vendor/xiaomi_mt6895.config arch/arm64/configs/vendor/plato.config
           make O=out olddefconfig
-          make O=out -j"$(nproc)" Image.gz modules vendor/mediatek/mt6895.dtb vendor/mediatek/plato.dtbo
+          cp out/.config "$GITHUB_WORKSPACE/reports/kernel.config"
+          git rev-parse HEAD > "$GITHUB_WORKSPACE/reports/kernel-commit.txt"
+          grep -E '^CONFIG_(LTO|CFI|MODVERSIONS)' out/.config | tee "$GITHUB_WORKSPACE/reports/lto-config.txt" || true
+          export PLATO_REAL_LD="$GITHUB_WORKSPACE/clang/clang-r416183b/bin/ld.lld"
+          "$PLATO_REAL_LD" --help > "$GITHUB_WORKSPACE/reports/linker-help.txt"
+          cat > "$RUNNER_TEMP/plato-ld" <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          args=()
+          if grep -q -- '--threads=' "$GITHUB_WORKSPACE/reports/linker-help.txt"; then
+            args+=(--threads=2)
+          fi
+          if grep -q -- '--thinlto-jobs=' "$GITHUB_WORKSPACE/reports/linker-help.txt"; then
+            args+=(--thinlto-jobs=2)
+          fi
+          exec "$PLATO_REAL_LD" "${args[@]}" "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/plato-ld"
+          (
+            while true; do
+              { date -u; free -h; df -h "$GITHUB_WORKSPACE"; ps -eo pid,comm,rss,pcpu --sort=-rss | head -n 8; } 2>&1 || true
+              sleep 60
+            done
+          ) > >(tee -a "$GITHUB_WORKSPACE/reports/resource-monitor.log") &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          make O=out LD="$RUNNER_TEMP/plato-ld" -j2 Image.gz modules vendor/mediatek/mt6895.dtb vendor/mediatek/plato.dtbo 2>&1 | tee "$GITHUB_WORKSPACE/reports/build.log"
+          kill "$monitor" 2>/dev/null || true
+          trap - EXIT
           test -s out/arch/arm64/boot/Image.gz
           mkdir -p "$GITHUB_WORKSPACE/reports"
           git rev-parse HEAD > "$GITHUB_WORKSPACE/reports/kernel-commit.txt"
@@ -51,6 +94,7 @@ jobs:
           cp out/Module.symvers "$GITHUB_WORKSPACE/reports/Module.symvers"
           sha256sum out/arch/arm64/boot/Image.gz > "$GITHUB_WORKSPACE/reports/kernel-image.sha256"
       - name: Upload diagnostic reports only
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: plato-stock-compile-reports
