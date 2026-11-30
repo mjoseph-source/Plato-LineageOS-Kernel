@@ -1,0 +1,11 @@
+{
+  "lineage-24.0-20261129-nightly-plato-signed.zip": {
+    "datetime": 1795973825,
+    "filename": "lineage-24.0-20261129-nightly-plato-signed.zip",
+    "kernel_status": "awaiting_exact_source_and_validated_build_recipe",
+    "sha256": "b14c6e4b360c01086f5de836eed80dfb335b81f52ab327d73afafc216882ef4c",
+    "size": 1604679806,
+    "status": "listed_by_official_api",
+    "url": "https://mirrorbits.lineageos.org/full/plato/20261129/lineage-24.0-20261129-nightly-plato-signed.zip"
+  }
+}
