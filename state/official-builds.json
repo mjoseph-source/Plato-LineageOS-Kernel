@@ -25,5 +25,14 @@
     "size": 1604680987,
     "status": "listed_by_official_api",
     "url": "https://mirrorbits.lineageos.org/full/plato/20261210/lineage-24.0-20261210-nightly-plato-signed.zip"
+  },
+  "lineage-24.0-20261217-nightly-plato-signed.zip": {
+    "datetime": 1797465756,
+    "filename": "lineage-24.0-20261217-nightly-plato-signed.zip",
+    "kernel_status": "awaiting_exact_source_and_validated_build_recipe",
+    "sha256": "5eaeffb05bb853ee50772a7f8f647936b9bb275094bcdc99fddec9087b00490e",
+    "size": 1605343063,
+    "status": "listed_by_official_api",
+    "url": "https://mirrorbits.lineageos.org/full/plato/20261217/lineage-24.0-20261217-nightly-plato-signed.zip"
   }
 }
